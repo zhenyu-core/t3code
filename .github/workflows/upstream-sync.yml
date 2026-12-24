@@ -1,0 +1,87 @@
+name: Upstream sync
+
+on:
+  schedule:
+    # Daily at 03:17 UTC (avoid minute zero). The windows-daily build runs
+    # after this, so it picks up the sync when it lands.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/pingdotgg/t3code.git
+  UPSTREAM_BRANCH: main
+  TARGET_BRANCH: main
+
+jobs:
+  sync:
+    if: github.repository != 'pingdotgg/t3code'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 0
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          git config user.name "upstream-sync"
+          git config user.email "upstream-sync@users.noreply.github.com"
+          git config rerere.enabled true
+          git remote add upstream "$UPSTREAM_REPO"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          if git merge-base --is-ancestor "upstream/$UPSTREAM_BRANCH" HEAD; then
+            echo "result=uptodate" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with upstream/$UPSTREAM_BRANCH"
+            exit 0
+          fi
+          if git merge --no-edit -m "Merge upstream/$UPSTREAM_BRANCH" "upstream/$UPSTREAM_BRANCH"; then
+            echo "result=merged" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+            git merge --abort
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+            echo "Merge conflicts:"
+            cat "$RUNNER_TEMP/conflicts.txt"
+          fi
+
+      - name: Push merge
+        if: steps.merge.outputs.result == 'merged'
+        run: git push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Report conflict
+        if: steps.merge.outputs.result == 'conflict'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Upstream sync: merge conflicts"
+            echo ""
+            echo "Conflicting files:"
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/conflicts.txt"
+            echo '```'
+            echo ""
+            echo "Resolve locally: \`git fetch upstream && git merge upstream/$UPSTREAM_BRANCH\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search '"Upstream sync: merge conflicts" in:title' --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Daily upstream sync hit conflicts again. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          else
+            {
+              printf 'Daily upstream sync failed to merge upstream/%s.\n\nConflicting files:\n' "$UPSTREAM_BRANCH"
+              printf '```\n%s\n```\n\n' "$(cat "$RUNNER_TEMP/conflicts.txt")"
+              printf 'Run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            } > "$RUNNER_TEMP/issue-body.txt"
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync: merge conflicts" --body-file "$RUNNER_TEMP/issue-body.txt"
+          fi
+          exit 1
