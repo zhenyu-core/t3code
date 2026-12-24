@@ -54,7 +54,6 @@ jobs:
           version="${base_version}-daily.${date}.${GITHUB_RUN_NUMBER}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          node scripts/update-release-package-versions.ts "$version"
           # Public T3 Connect identifiers only (same values as .env.example);
           # no secrets are needed for a preview-channel build.
           cp .env.example .env
@@ -63,6 +62,9 @@ jobs:
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      - name: Align package versions to daily version
+        run: node scripts/update-release-package-versions.ts "${{ steps.version.outputs.version }}"
 
       - name: Check bundle-only build support
         id: bundle_build
