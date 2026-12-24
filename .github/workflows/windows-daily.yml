@@ -31,7 +31,7 @@ concurrency:
 jobs:
   build_bundle:
     name: Build JS bundle
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -111,6 +111,9 @@ jobs:
   # AppImage artifact is discarded. Only the Windows installer is delivered.
   desktop_linux_x64_cli:
     name: Build Linux x64
+    # Only its cli-linux-x64 artifact matters; the Linux desktop build is
+    # not delivered, so a failure here must not fail the Windows run.
+    continue-on-error: true
     needs: [build_bundle]
     if: ${{ !cancelled() && needs.build_bundle.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
@@ -125,7 +128,7 @@ jobs:
       relay_url: https://relay.t3.codes
       bundle_job: Build JS bundle
       label: Linux x64
-      runner: ubuntu-latest
+      runner: ubuntu-24.04
       platform: linux
       target: AppImage
       arch: x64
@@ -149,7 +152,7 @@ jobs:
       relay_url: https://relay.t3.codes
       bundle_job: Build JS bundle
       label: Windows x64
-      runner: ubuntu-latest
+      runner: ubuntu-24.04
       verify_runner: windows-2025
       platform: win
       target: nsis
