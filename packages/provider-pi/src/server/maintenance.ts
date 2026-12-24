@@ -1,3 +1,4 @@
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -15,41 +16,16 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { piHome } from "./usage.ts";
-import { PI_FLAVOR, type PiFlavor } from "./flavor.ts";
 
-export function makePiMaintenanceResolver(
-  flavor: PiFlavor,
-): ProviderMaintenanceCapabilitiesResolver {
-  const packageManaged = makePackageManagedProviderMaintenanceResolver({
-    provider: flavor.driverKind,
-    npmPackageName: flavor.npmPackageName,
-    ...(flavor.miseTool ? { mise: { tool: flavor.miseTool } } : {}),
-    nativeUpdate: { args: [...flavor.nativeUpdateArgs] },
-  });
+const DRIVER_KIND = ProviderDriverKind.make("pi");
+const NPM_PACKAGE_NAME = "@earendil-works/pi-coding-agent";
 
-  const resolve = Effect.fn(`${flavor.displayName}Maintenance.resolve`)(function* (
-    context: ProviderMaintenanceResolutionContext | null,
-  ) {
-    const capabilities = yield* packageManaged.resolve(context);
-    // Only Pi's bun-binary release needs the rebrand / self-update guard below.
-    if (flavor.driverKind !== PI_FLAVOR.driverKind) return capabilities;
-    const update = capabilities.update;
-    if (!context || update?.lockKey !== `${flavor.driverKind}-native`) return capabilities;
-    // The package-managed resolver may follow a shim, so check the executable it will run.
-    const releaseDir = yield* bunBinaryReleaseDir(update.executable);
-    if (releaseDir === null) return capabilities;
-    const packageName = (yield* isRebrandedRelease(releaseDir)) ? null : flavor.npmPackageName;
-    if (yield* hasConfiguredSelfUpdateCommand(context)) return { ...capabilities, packageName };
-    // `pi update --self` always refuses the bun-binary release.
-    return makeManualOnlyProviderMaintenanceCapabilities({
-      provider: flavor.driverKind,
-      packageName,
-      installPath: context.realCommandPath,
-    });
-  });
-
-  return { resolve };
-}
+const packageManaged = makePackageManagedProviderMaintenanceResolver({
+  provider: DRIVER_KIND,
+  npmPackageName: NPM_PACKAGE_NAME,
+  mise: { tool: "pi" },
+  nativeUpdate: { args: ["update", "--self"] },
+});
 
 const decodePiGlobalSettings = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -122,5 +98,25 @@ const isRebrandedRelease = Effect.fn("PiMaintenance.isRebrandedRelease")(functio
   return name !== undefined && name !== "pi";
 });
 
-export const PiMaintenanceResolver: ProviderMaintenanceCapabilitiesResolver =
-  makePiMaintenanceResolver(PI_FLAVOR);
+const resolvePiProviderMaintenance = Effect.fn("resolvePiProviderMaintenance")(function* (
+  context: ProviderMaintenanceResolutionContext | null,
+) {
+  const capabilities = yield* packageManaged.resolve(context);
+  const update = capabilities.update;
+  if (!context || update?.lockKey !== `${DRIVER_KIND}-native`) return capabilities;
+  // The package-managed resolver may follow a shim, so check the executable it will run.
+  const releaseDir = yield* bunBinaryReleaseDir(update.executable);
+  if (releaseDir === null) return capabilities;
+  const packageName = (yield* isRebrandedRelease(releaseDir)) ? null : NPM_PACKAGE_NAME;
+  if (yield* hasConfiguredSelfUpdateCommand(context)) return { ...capabilities, packageName };
+  // `pi update --self` always refuses the bun-binary release.
+  return makeManualOnlyProviderMaintenanceCapabilities({
+    provider: DRIVER_KIND,
+    packageName,
+    installPath: context.realCommandPath,
+  });
+});
+
+export const PiMaintenanceResolver: ProviderMaintenanceCapabilitiesResolver = {
+  resolve: resolvePiProviderMaintenance,
+};

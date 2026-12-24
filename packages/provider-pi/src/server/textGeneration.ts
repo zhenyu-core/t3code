@@ -17,7 +17,6 @@ import type { PiSettings } from "../settings.ts";
 
 import { makePiRpcConnection, piRecordField, piRecordString, resolvePiModelSlug } from "./rpc.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
-import { PI_FLAVOR, type PiFlavor } from "./flavor.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import { isPiThinkingLevel } from "./modelCapabilities.ts";
 import { runPiVersionCommand } from "./status.ts";
@@ -39,7 +38,6 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv = process.env,
   compatibility: ProviderCompatibilityLookup = noCompatibilityPolicy,
-  flavor: PiFlavor = PI_FLAVOR,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -48,7 +46,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
       const { operation, cwd, prompt, modelSelection } = request;
       const thinking = getModelSelectionStringOptionValue(modelSelection, "thinking");
       if (thinking !== undefined && isPiThinkingLevel(thinking)) {
-        const output = yield* runPiVersionCommand(piSettings, environment, cwd, flavor).pipe(
+        const output = yield* runPiVersionCommand(piSettings, environment, cwd).pipe(
           Effect.timeoutOption(4_000),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
@@ -58,11 +56,11 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
             : null;
         const broken =
           version === null
-            ? `T3 Code could not determine the ${flavor.displayName} version. Update ${flavor.displayName} and try again.`
+            ? "T3 Code could not determine the Pi version. Update Pi and try again."
             : brokenVersionDetail({
-                name: flavor.displayName,
+                name: "Pi",
                 version,
-                advisory: yield* compatibility(flavor.driverKind, version),
+                advisory: yield* compatibility(ProviderDriverKind.make("pi"), version),
               });
         if (broken !== undefined) {
           return yield* new TextGenerationError({ operation, detail: broken });
@@ -88,7 +86,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
         disableTools: true,
       });
       const connection = yield* makePiRpcConnection({
-        command: piSettings.binaryPath || flavor.binaryName,
+        command: piSettings.binaryPath || "pi",
         args: launch.args,
         cwd,
         env: launch.env,
@@ -103,7 +101,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
         if (parsed === null) {
           return yield* new TextGenerationError({
             operation,
-            detail: `${flavor.displayName} model '${modelSelection.model}' must use provider/model format.`,
+            detail: `Pi model '${modelSelection.model}' must use provider/model format.`,
           });
         }
         yield* connection
@@ -115,9 +113,9 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
                 ? new TextGenerationError({
                     operation,
                     detail:
-                      `${flavor.displayName} rejected model '${modelSelection.model}': ${error.detail ?? "unknown error"}. ` +
-                      `If the model comes from a ${flavor.displayName} extension or package, text generation cannot use it ` +
-                      `because it runs ${flavor.displayName} with --no-extensions. Pick a built-in ${flavor.displayName} model or one defined ` +
+                      `Pi rejected model '${modelSelection.model}': ${error.detail ?? "unknown error"}. ` +
+                      "If the model comes from a Pi extension or package, text generation cannot use it " +
+                      "because it runs Pi with --no-extensions. Pick a built-in Pi model or one defined " +
                       "in Pi's models.json.",
                     cause: error,
                   })

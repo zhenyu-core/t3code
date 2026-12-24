@@ -127,7 +127,6 @@ export function usageAccessReadsSentence(driver: string, resolve: M = mSource): 
       return resolve(msg("Reads your account's usage from Cursor."));
     case "codex":
     case "pi":
-    case "omp":
     case "muse":
       return resolve(msg("Reads its session history."));
     default:

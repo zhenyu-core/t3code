@@ -112,22 +112,6 @@ const DESCRIPTOR_PRESETS_BY_KIND: Partial<
       ],
     },
   ],
-  [ProviderDriverKind.make("omp")]: [
-    {
-      id: "thinking",
-      label: msg({ context: "model option name" })`Thinking`,
-      type: "select",
-      choices: [
-        { id: "off", label: msg({ context: "reasoning level" })`Off` },
-        { id: "minimal", label: msg({ context: "reasoning level" })`Minimal` },
-        { id: "low", label: msg({ context: "reasoning level" })`Low` },
-        { id: "medium", label: msg({ context: "reasoning level" })`Medium`, isDefault: true },
-        { id: "high", label: msg({ context: "reasoning level" })`High` },
-        { id: "xhigh", label: msg({ context: "reasoning level" })`Extra High` },
-        { id: "max", label: msg({ context: "reasoning level" })`Max` },
-      ],
-    },
-  ],
   [ProviderDriverKind.make("opencode")]: [
     {
       id: "variant",
@@ -317,7 +301,6 @@ const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, strin
   [ProviderDriverKind.make("cursor")]: "claude-sonnet-4-6",
   [ProviderDriverKind.make("opencode")]: "openai/gpt-5",
   [ProviderDriverKind.make("pi")]: "anthropic/claude-sonnet-5",
-  [ProviderDriverKind.make("omp")]: "anthropic/claude-sonnet-5",
 };
 
 export const customModelPlaceholder = (driver: ProviderDriverKind | null): string =>

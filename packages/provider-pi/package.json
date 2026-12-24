@@ -7,7 +7,6 @@
     "./settings": "./src/settings.ts",
     "./server": "./src/server.ts",
     "./server/driver": "./src/server/driver.ts",
-    "./server/flavor": "./src/server/flavor.ts",
     "./server/usage": "./src/server/usage.ts"
   },
   "scripts": {
