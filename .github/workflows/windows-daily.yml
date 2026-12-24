@@ -112,8 +112,7 @@ jobs:
   desktop_linux_x64_cli:
     name: Build Linux x64
     # Only its cli-linux-x64 artifact matters; the Linux desktop build is
-    # not delivered, so a failure here must not fail the Windows run.
-    continue-on-error: true
+    # not delivered, but the job must still succeed for the run to be green.
     needs: [build_bundle]
     if: ${{ !cancelled() && needs.build_bundle.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
