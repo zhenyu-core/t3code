@@ -69,7 +69,10 @@ function ompModelCapabilities(model: OmpListedModel): ModelCapabilities {
         type: "select",
         options: model.thinkingLevels.map((level) => ({
           id: level,
-          label: level === "auto" ? "Auto" : level[0].toUpperCase() + level.slice(1),
+          label:
+            level === "auto"
+              ? "Auto"
+              : (level.charAt(0).toUpperCase() + level.slice(1)),
         })),
       },
     ],
@@ -171,14 +174,24 @@ const runOmpCli = Effect.fn("runOmpCli")(function* (
   );
 });
 
-/** Stdout of a successful run, or none. */
-const readOmpCli = (
+/** Never opens an ACP session, which OMP would save. */
+const runOmpProbe = (
   settings: OmpSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
 ) =>
   runOmpCli(settings, args, environment).pipe(
     Effect.timeoutOption(resolveProviderProbeTimeoutMs("omp", AUTH_PROBE_TIMEOUT_MS, environment)),
+    Effect.orElseSucceed(() => Option.none<CommandResult>()),
+  );
+
+/** Stdout of a successful run, or none. */
+const readOmpCli = (
+  settings: OmpSettings,
+  args: ReadonlyArray<string>,
+  environment: NodeJS.ProcessEnv,
+) =>
+  runOmpProbe(settings, args, environment).pipe(
     Effect.map(Option.filter((output) => output.code === 0)),
     Effect.map(Option.map((output) => output.stdout)),
   );

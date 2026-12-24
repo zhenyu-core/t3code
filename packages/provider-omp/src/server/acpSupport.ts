@@ -36,8 +36,10 @@ export const OMP_SESSION_META = { omp: { profileMcpServers: true } };
 const selectOption = (
   options: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
   id: string,
-): Extract<EffectAcpSchema.SessionConfigOption, { type: "select" }> | undefined =>
-  options.find((entry) => entry.id === id && entry.type === "select");
+): Extract<EffectAcpSchema.SessionConfigOption, { type: "select" }> | undefined => {
+  const option = options.find((entry) => entry.id === id);
+  return option?.type === "select" ? option : undefined;
+};
 
 /** OMP's permission model is T3's: the shared ACP policy answers every request. */
 export function ompPermissionDisposition(
@@ -118,6 +120,7 @@ export const makeOmpAcpRuntime = Effect.fn("makeOmpAcpRuntime")(function* (
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
 > {
+  // AcpSessionRuntime.layer needs a Scope; Effect.fn supplies it via the generator.
   const { ompSettings, environment, ...runtimeOptions } = input;
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
@@ -132,8 +135,7 @@ export const makeOmpAcpRuntime = Effect.fn("makeOmpAcpRuntime")(function* (
     }),
   );
   return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
-};
-
+});
 /**
  * OMP's `task` tool runs a subagent inside the same session, so the call is
  * the subagent's lifecycle: pending/in-progress is running, completed is done.
@@ -150,4 +152,3 @@ export function isOmpTaskTool(tool: AcpToolCallState): boolean {
   return tool.data.name === "task";
 }
 
-export { OMP_SESSION_META };

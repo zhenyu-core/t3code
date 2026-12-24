@@ -151,7 +151,9 @@ export type OmpAdapterDriverEnv =
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
   | IdAllocator.IdAllocatorV2
+  | Path.Path
   | McpProviderSessions.McpProviderSessions
+  | ProviderEventLoggers.ProviderEventLoggers
   | ProviderHost.ProviderHost;
 
 export const makeOmpAdapterDriver = (): ProviderAdapterDriver<OmpSettings, OmpAdapterDriverEnv> => ({
