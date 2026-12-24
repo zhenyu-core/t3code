@@ -1,3 +1,9 @@
+/**
+ * OMP's client definition: settings form, label, and glyph.
+ * Browser- and React Native-safe.
+ *
+ * @module provider-omp/client
+ */
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { defineProviderClient } from "@t3tools/provider-core/client";
 
@@ -6,6 +12,8 @@ import { OmpSettings } from "./settings.ts";
 export const ompClient = defineProviderClient({
   driverKind: ProviderDriverKind.make("omp"),
   label: "OMP",
+  featured: false,
+  hasDefaultInstance: false,
   settingsSchema: OmpSettings,
   icon: {
     viewBox: "0 0 24 24",

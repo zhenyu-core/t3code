@@ -16,17 +16,9 @@ import {
   makeLazyProviderTextGeneration,
 } from "@t3tools/provider-core/server/lazyAdapter";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
-import {
-  makePiUsageReader,
-  piUsageReader,
-  type PiUsageReaderEnv,
-} from "./usage.ts";
-import { makePiMaintenanceResolver } from "./maintenance.ts";
-import {
-  createPiAdapterDriver,
-  type PiAdapterDriverEnv,
-} from "./adapter.ts";
-import { PI_FLAVOR, type PiFlavor } from "./flavor.ts";
+import { piUsageReader, type PiUsageReaderEnv } from "./usage.ts";
+import { PiMaintenanceResolver } from "./maintenance.ts";
+import type { PiAdapterDriverEnv } from "./adapter.ts";
 import { PiProviderCapabilities } from "./capabilities.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import {
@@ -57,6 +49,8 @@ import {
 
 const decodePiSettings = Schema.decodeSync(PiSettings);
 
+const DRIVER_KIND = ProviderDriverKind.make("pi");
+
 export type PiDriverEnv =
   | PiAdapterDriverEnv
   | ProviderHost.ProviderHost
@@ -68,7 +62,6 @@ export type PiDriverEnv =
 
 const withInstanceIdentity =
   (input: {
-    readonly driverKind: ProviderDriverKind;
     readonly instanceId: ProviderInstance["instanceId"];
     readonly displayName: string | undefined;
     readonly accentColor: string | undefined;
@@ -77,39 +70,22 @@ const withInstanceIdentity =
   (snapshot: ServerProviderDraft): ServerProvider => ({
     ...snapshot,
     instanceId: input.instanceId,
-    driver: input.driverKind,
+    driver: DRIVER_KIND,
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     continuation: { groupKey: input.continuationGroupKey },
   });
 
-export function createPiDriver(options: {
-  readonly flavor: PiFlavor;
-  readonly configSchema: typeof PiSettings;
-  readonly defaultConfig: () => PiSettings;
-}): ProviderDriver<PiSettings, PiDriverEnv, PiUsageReaderEnv> {
-  const { flavor, configSchema, defaultConfig } = options;
-  const DRIVER_KIND = flavor.driverKind;
-  const adapterDriver = createPiAdapterDriver(flavor);
-  const usage =
-    flavor.usageProvider === "pi"
-      ? piUsageReader
-      : makePiUsageReader({
-          provider: flavor.usageProvider,
-          defaultAgentDirSegments: flavor.defaultAgentDirSegments,
-        });
-  const maintenanceResolver = makePiMaintenanceResolver(flavor);
-
-  return {
+export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, PiUsageReaderEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: flavor.displayName,
+    displayName: "Pi",
     supportsMultipleInstances: true,
   },
-  usage,
-  configSchema,
-  defaultConfig,
-  create: Effect.fn(`${flavor.displayName}Driver.create`)(function* ({
+  usage: piUsageReader,
+  configSchema: PiSettings,
+  defaultConfig: (): PiSettings => decodePiSettings({}),
+  create: Effect.fn("PiDriver.create")(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -124,14 +100,13 @@ export function createPiDriver(options: {
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const host = yield* ProviderHost.ProviderHost;
     // Pi runs extensions' session_start in its cwd; the server's cwd is $HOME on packaged desktop.
-    const probeCwd = pathService.join(host.paths.providerStatusCacheDir, flavor.probeDirName);
+    const probeCwd = pathService.join(host.paths.providerStatusCacheDir, "pi-status-probe");
     const processEnv = yield* mergeProviderInstanceEnvironment(environment);
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
       instanceId,
     });
     const stampIdentity = withInstanceIdentity({
-      driverKind: DRIVER_KIND,
       instanceId,
       displayName,
       accentColor,
@@ -143,7 +118,7 @@ export function createPiDriver(options: {
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
     } satisfies PiSettings;
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
-      resolveProviderMaintenanceCapabilitiesEffect(maintenanceResolver, {
+      resolveProviderMaintenanceCapabilitiesEffect(PiMaintenanceResolver, {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnv,
         npmCacheDir: pathService.join(host.paths.providerStatusCacheDir, "npm"),
@@ -160,8 +135,8 @@ export function createPiDriver(options: {
       getCapabilities: () => Effect.succeed(PiProviderCapabilities),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => import("./adapter.ts"),
-      create: () =>
-        adapterDriver.create({
+      create: ({ PiAdapterDriver }) =>
+        PiAdapterDriver.create({
           instanceId,
           displayName,
           accentColor,
@@ -174,7 +149,7 @@ export function createPiDriver(options: {
       driver: DRIVER_KIND,
       load: Effect.promise(() => import("./textGeneration.ts")).pipe(
         Effect.flatMap(({ makePiTextGeneration }) =>
-          makePiTextGeneration(effectiveConfig, processEnv, host.compatibility, flavor),
+          makePiTextGeneration(effectiveConfig, processEnv, host.compatibility),
         ),
       ),
     });
@@ -184,13 +159,7 @@ export function createPiDriver(options: {
       .pipe(
         Effect.ignore,
         Effect.andThen(
-          checkPiProviderStatus(
-            effectiveConfig,
-            processEnv,
-            probeCwd,
-            host.compatibility,
-            flavor,
-          ),
+          checkPiProviderStatus(effectiveConfig, processEnv, probeCwd, host.compatibility),
         ),
         Effect.map(stampIdentity),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -203,9 +172,7 @@ export function createPiDriver(options: {
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       initialSnapshot: (settings) =>
-        buildInitialPiProviderSnapshot(settings.provider, flavor).pipe(
-          Effect.map(stampIdentity),
-        ),
+        buildInitialPiProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
@@ -227,7 +194,7 @@ export function createPiDriver(options: {
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: `Failed to build ${flavor.displayName} snapshot.`,
+            detail: "Failed to build Pi snapshot.",
             cause,
           }),
       ),
@@ -246,14 +213,14 @@ export function createPiDriver(options: {
           ? snapshot.getSnapshot
           : Effect.all([
               snapshot.getSnapshot,
-              discoverPiCommandsForCwd(effectiveConfig, processEnv, workspaceCwd, flavor).pipe(
+              discoverPiCommandsForCwd(effectiveConfig, processEnv, workspaceCwd).pipe(
                 Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                 Effect.mapError(
                   (cause) =>
                     new ProviderDriverError({
                       driver: DRIVER_KIND,
                       instanceId,
-                      detail: `Failed to discover ${flavor.displayName} workspace commands.`,
+                      detail: "Failed to discover Pi workspace commands.",
                       cause,
                     }),
                 ),
@@ -269,11 +236,4 @@ export function createPiDriver(options: {
       textGeneration,
     } satisfies ProviderInstance;
   }),
-  };
-}
-
-export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, PiUsageReaderEnv> = createPiDriver({
-  flavor: PI_FLAVOR,
-  configSchema: PiSettings,
-  defaultConfig: () => decodePiSettings({}),
-});
+};

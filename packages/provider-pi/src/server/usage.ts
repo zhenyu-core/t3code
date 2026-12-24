@@ -14,7 +14,6 @@ import {
   type UsageRecord,
 } from "@t3tools/provider-core/server/usage";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import type { PiSettings } from "../settings.ts";
 import { PI_ARGUMENTS_WITH_VALUES, resolvePiLaunchArgs } from "./mcpInjection.ts";
 
@@ -57,11 +56,7 @@ const Entry = Schema.Union([
 ]);
 const decodeEntry = Schema.decodeUnknownOption(Entry);
 
-function parseRecord(
-  parsed: unknown,
-  state: typeof PiScanState.Type,
-  provider: UsageProviderKind = "pi",
-): readonly UsageRecord[] {
+function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly UsageRecord[] {
   const decoded = decodeEntry(parsed);
   if (Option.isNone(decoded)) return [];
   const entry = decoded.value;
@@ -104,7 +99,7 @@ function parseRecord(
   if (totalTokens(totals) === 0 && reportedCostUsd === null) return [];
   return [
     {
-      provider,
+      provider: "pi",
       timestampMs,
       model,
       ...(rateModel === undefined ? {} : { rateModel }),
@@ -114,85 +109,60 @@ function parseRecord(
       reportedCostUsd,
       speed: "standard",
       // Forks preserve IDs/timestamps; short random IDs need timestamp/model to avoid cross-session collisions.
-      dedupeKey: JSON.stringify([provider, entry.id, entry.timestamp, model]),
+      dedupeKey: JSON.stringify(["pi", entry.id, entry.timestamp, model]),
     },
   ];
 }
 
-export function makePiUsageFormat(
-  provider: UsageProviderKind,
-): TranscriptUsageFormat<typeof PiScanState.Type> {
-  return {
-    selectFields: {
-      type: true,
-      id: true,
-      timestamp: true,
-      provider: true,
-      model: true,
-      usage: true,
-      message: { role: true, provider: true, model: true, responseModel: true, usage: true },
-    },
-    usageMarkers: ['"usage"', '"session"'],
-    parseLine: (line, state) => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        return [];
-      }
-      return parseRecord(parsed, state, provider);
-    },
-    parseProjected: (parsed, state) => parseRecord(parsed, state, provider),
-    state: { initial: () => ({ sessionId: "" }), schema: PiScanState },
-  };
-}
-
-export const piUsageFormat = makePiUsageFormat("pi");
+export const piUsageFormat: TranscriptUsageFormat<typeof PiScanState.Type> = {
+  selectFields: {
+    type: true,
+    id: true,
+    timestamp: true,
+    provider: true,
+    model: true,
+    usage: true,
+    message: { role: true, provider: true, model: true, responseModel: true, usage: true },
+  },
+  usageMarkers: ['"usage"', '"session"'],
+  parseLine: (line, state) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return [];
+    }
+    return parseRecord(parsed, state);
+  },
+  parseProjected: parseRecord,
+  state: { initial: () => ({ sessionId: "" }), schema: PiScanState },
+};
 
 export type PiUsageReaderEnv = FileSystem.FileSystem | Path.Path;
 
-export function makePiUsageReader(options: {
-  readonly provider: UsageProviderKind;
-  readonly defaultAgentDirSegments: readonly [string, ...string[]];
-}): ProviderUsageReader<PiSettings, PiUsageReaderEnv> {
-  return {
-    kind: "transcripts",
-    provider: options.provider,
-    format: makePiUsageFormat(options.provider),
-    // Pi/OMP model IDs are `<provider>/<rate model>`.
-    rateModel: (model) => model.slice(model.indexOf("/") + 1),
-    directories: Effect.fn(`${options.provider}UsageReader.directories`)(function* ({
-      config,
-      environment,
-    }) {
-      const path = yield* Path.Path;
-      const home = yield* HostProcess.HomeDirectory;
-      const platform = yield* HostProcess.Platform;
-      const launchHome = piHome(environment, home, platform);
-      const sessionDirArg = config === undefined ? undefined : piLaunchSessionDir(config.launchArgs);
-      const launchDir =
-        sessionDirArg === undefined ? undefined : expandHomePath(sessionDirArg, launchHome);
-      // --session-dir moves only T3-launched sessions; terminal sessions stay in the agent's own directory.
-      return [
-        ...(launchDir !== undefined && path.isAbsolute(launchDir)
-          ? [{ dir: path.resolve(launchDir) }]
-          : []),
-        {
-          dir: yield* resolvePiSessionsDir(
-            environment,
-            launchHome,
-            options.defaultAgentDirSegments,
-          ),
-        },
-      ];
-    }),
-  };
-}
-
-export const piUsageReader: ProviderUsageReader<PiSettings, PiUsageReaderEnv> = makePiUsageReader({
+export const piUsageReader: ProviderUsageReader<PiSettings, PiUsageReaderEnv> = {
+  kind: "transcripts",
   provider: "pi",
-  defaultAgentDirSegments: [".pi", "agent"],
-});
+  format: piUsageFormat,
+  // Pi model IDs are `<provider>/<rate model>`.
+  rateModel: (model) => model.slice(model.indexOf("/") + 1),
+  directories: Effect.fn("piUsageReader.directories")(function* ({ config, environment }) {
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+    const platform = yield* HostProcess.Platform;
+    const launchHome = piHome(environment, home, platform);
+    const sessionDirArg = config === undefined ? undefined : piLaunchSessionDir(config.launchArgs);
+    const launchDir =
+      sessionDirArg === undefined ? undefined : expandHomePath(sessionDirArg, launchHome);
+    // --session-dir moves only T3-launched sessions; terminal sessions stay in Pi's own directory.
+    return [
+      ...(launchDir !== undefined && path.isAbsolute(launchDir)
+        ? [{ dir: path.resolve(launchDir) }]
+        : []),
+      { dir: yield* resolvePiSessionsDir(environment, launchHome) },
+    ];
+  }),
+};
 
 export function piLaunchSessionDir(launchArgs: string): string | undefined {
   const resolved = resolvePiLaunchArgs(launchArgs);
@@ -220,20 +190,17 @@ const decodePiSessionDirSetting = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ sessionDir: Schema.optional(Schema.String) })),
 );
 
-/** Where the agent stores session JSONL files for a provider environment, matching its own lookup. */
+/** Where Pi stores session JSONL files for a provider environment, matching Pi's own lookup. */
 export const resolvePiSessionsDir = Effect.fn("resolvePiSessionsDir")(function* (
   environment: NodeJS.ProcessEnv,
   home: string,
-  defaultAgentDirSegments: readonly [string, ...string[]] = [".pi", "agent"],
 ) {
   const path = yield* Path.Path;
   const sessionDir = environment.PI_CODING_AGENT_SESSION_DIR;
   if (sessionDir) return path.resolve(expandHomePath(sessionDir, home));
   const agentDirEnv = environment.PI_CODING_AGENT_DIR;
   const agentDir = path.resolve(
-    agentDirEnv
-      ? expandHomePath(agentDirEnv, home)
-      : path.join(home, ...defaultAgentDirSegments),
+    agentDirEnv ? expandHomePath(agentDirEnv, home) : path.join(home, ".pi", "agent"),
   );
   const settings = yield* (yield* FileSystem.FileSystem)
     .readFileString(path.join(agentDir, "settings.json"))

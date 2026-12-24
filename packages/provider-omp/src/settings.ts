@@ -1,4 +1,9 @@
-// Shared with the client settings form; keep schema code browser-safe.
+/**
+ * OMP instance settings. Shared by the server driver and the client
+ * settings form, so it holds only browser-safe schema code.
+ *
+ * @module provider-omp/settings
+ */
 import { CustomModelSetting } from "@t3tools/contracts/model";
 import { makeBinaryPathSetting, makeProviderSettingsSchema } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
@@ -13,16 +18,8 @@ export const OmpSettings = makeProviderSettingsSchema(
     binaryPath: makeBinaryPathSetting("omp").pipe(
       Schema.annotateKey({
         title: "Binary path",
-        description: "Path to the Oh My Pi (omp) coding agent binary.",
+        description: "Path to the Oh My Pi (omp) binary. All OMP instances on this machine share its credentials.",
         providerSettingsForm: { placeholder: "omp", clearWhenEmpty: "omit" },
-      }),
-    ),
-    launchArgs: Schema.String.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
-      Schema.annotateKey({
-        title: "Launch arguments",
-        description: "Additional CLI arguments passed to omp --mode rpc on session start.",
-        providerSettingsForm: { clearWhenEmpty: "omit" },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -31,7 +28,7 @@ export const OmpSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "launchArgs"],
+    order: ["binaryPath"],
   },
 );
 export type OmpSettings = typeof OmpSettings.Type;
