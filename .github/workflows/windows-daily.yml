@@ -41,7 +41,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || 'main' }}
-          fetch-depth: 0
+          # Shallow like release.yml's checkout: the upstream history is
+          # gigabytes and a full fetch stalls this job.
+          fetch-depth: 1
 
       - name: Resolve daily version
         id: version
